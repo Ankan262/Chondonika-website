@@ -1,0 +1,101 @@
+<!doctype html><html lang="bn"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Chondonika - চন্দনিকা</title>
+<link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;600&family=Playfair+Display:ital@1&display=swap" rel="stylesheet">
+<style>
+:root{--m:#7b1e2b;--bg:#fff;--t:#2a1a1c;--l:#e9dcd8}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--t);font:16px 'Hind Siliguri',sans-serif}
+header{display:flex;justify-content:space-between;align-items:center;padding:8px 16px;position:sticky;top:0;background:var(--bg);border-bottom:3px double var(--m);z-index:2}
+header img{width:56px}h1,h2{font-family:'Playfair Display',serif;font-style:italic;color:var(--m);font-weight:400}
+main{max-width:1000px;margin:auto;padding:0 16px 40px}.hero{width:100%;max-width:1000px;margin:auto;display:block}
+button,select,input,textarea{font:inherit;padding:9px;border:1px solid var(--l);border-radius:6px;background:#fff;color:var(--t);max-width:100%}
+button{background:var(--m);color:#fff;cursor:pointer}button:disabled{opacity:.45}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:20px 12px}
+.card{display:flex;flex-direction:column;gap:6px}.card img{width:100%;aspect-ratio:3/4;object-fit:cover;background:var(--l)}
+.card b{color:var(--m)}.card img,.card span{cursor:pointer}.sold img{opacity:.45}#info img{width:100%;max-height:60vh;object-fit:contain}small{opacity:.75}
+dialog{width:min(440px,94vw);border:1px solid var(--m);border-radius:10px}
+form{display:grid;gap:8px}.row{display:flex;justify-content:space-between;gap:8px;margin:6px 0}
+.paybox{display:grid;gap:6px;justify-items:center;text-align:center;border:2px dashed var(--m);border-radius:10px;padding:14px;background:#fdf6f4}.paybox strong{font-size:28px;color:var(--m);letter-spacing:2px}
+footer{text-align:center;padding:24px;border-top:3px double var(--m)}a{color:var(--m)}
+</style></head><body>
+<header><img src="logo.jpg" alt="Chondonika"><button onclick="openCart()">Cart (<span id="n">0</span>)</button></header>
+<img class="hero" src="banner.jpg" alt="">
+<main><h2>Where tradition meets trend.</h2><p><select id="cat" onchange="draw()"></select></p><div id="grid">Loading...</div></main>
+<footer>Narayanganj, Bangladesh<br><a href="tel:01812959407">01812-959407</a></footer>
+<dialog id="info"></dialog>
+<dialog id="dlg"><div class="row"><h2>Your cart</h2><button onclick="dlg.close()">Close</button></div><div id="items"></div>
+<form id="f" onsubmit="order(event)">
+<label for="nm">Your name</label><input id="nm" name="name" minlength="2" required>
+<label for="ad">Address</label><textarea id="ad" name="address" minlength="8" required></textarea>
+<label for="ph">Phone number</label><input id="ph" name="phone" type="tel" placeholder="01XXXXXXXXX" pattern="01[3-9][0-9]{8}" required>
+<label for="ar">Delivery area</label><select id="ar" name="area" onchange="cartView()"><option value="in">Inside Dhaka</option><option value="out">Outside Dhaka</option></select>
+<label for="pm">Payment method</label><select id="pm" name="payment" onchange="cartView()"><option value="cod">Cash on delivery</option></select>
+<div id="pay"></div><input name="trx" placeholder="Transaction ID" minlength="6" hidden>
+<b id="total"></b><button id="go">Place order</button></form><p id="msg" role="status"></p></dialog>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="config.js"></script>
+<script>
+const $=i=>document.getElementById(i), esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const db=SUPABASE_URL?supabase.createClient(SUPABASE_URL,SUPABASE_KEY):null;
+let P=[],S={delivery_in:70,delivery_out:130},cart=[];
+try{cart=JSON.parse(localStorage.cart||'[]')}catch(e){}
+async function load(){
+ if(db){
+  const [a,b]=await Promise.all([db.from('products').select('*,variants(*)').order('id',{ascending:false}),db.from('settings').select('*').single()]);
+  if(a.error||b.error){$('grid').textContent='Could not load. Please refresh the page.';return}
+  P=a.data;S=b.data;
+ } else P=[{id:0,name:'Demo Kurti',category:'Clothing',price:850,image_url:'logo.jpg',variants:[{id:1,size:'M',stock:3},{id:2,size:'L',stock:0}]}];
+ for(const [k,l] of [['bkash','bKash'],['nagad','Nagad']]) if(S[k]) f.payment.add(new Option(l+' (Send Money)',k));
+ $('cat').innerHTML='<option value="">All products</option>'+[...new Set(['Kurti','Three Piece','Saree','Jeans','Bags','Shoes','Jewellery','Accessories',...P.map(p=>p.category.trim())])].map(c=>`<option>${esc(c)}</option>`).join('');
+ cart=cart.filter(c=>find(c.id));draw();count();
+}
+const find=id=>{for(const p of P)for(const v of p.variants)if(v.id==id)return{p,v}};
+function sizes(p,id){
+ const one=p.variants.length==1&&p.variants[0].size.trim().toLowerCase()=='free';
+ const first=p.variants.find(v=>v.stock>0);
+ return `<select id="${id}" aria-label="Size" ${one?'hidden':''}>${p.variants.map(v=>`<option value="${v.id}" ${v.stock?'':'disabled'} ${first===v?'selected':''}>${esc(v.size)}${v.stock?'':' (out of stock)'}</option>`).join('')}</select>`;
+}
+const inStock=p=>p.variants.some(v=>v.stock>0);
+const buy=(p,id)=>`<button ${inStock(p)?'':'disabled'} onclick="add('${id}')">${inStock(p)?'Add to cart':'Out of stock'}</button>`;
+function draw(){
+ $('grid').innerHTML=P.filter(p=>!$('cat').value||p.category.trim().toLowerCase()==$('cat').value.toLowerCase()).map(p=>
+  `<div class="card ${inStock(p)?'':'sold'}"><img src="${esc(p.image_url||'logo.jpg')}" alt="${esc(p.name)}" onclick="show(${p.id})"><span onclick="show(${p.id})">${esc(p.name)}</span><b>৳${p.price}</b>${sizes(p,'s'+p.id)}${buy(p,'s'+p.id)}</div>`).join('')||'No products in this category yet.';
+}
+function show(pid){
+ const p=P.find(p=>p.id==pid);
+ $('info').innerHTML=`<div class="row"><b>${esc(p.name)}</b><button onclick="info.close()">Close</button></div><img src="${esc(p.image_url||'logo.jpg')}" alt=""><p>${esc(p.description)}</p><p><b>৳${p.price}</b></p>${sizes(p,'d')} ${buy(p,'d')}`;
+ $('info').showModal();
+}
+function add(sel){
+ const x=find($(sel).value); if(!x||!x.v.stock)return;
+ let c=cart.find(c=>c.id==x.v.id); if(!c)cart.push(c={id:x.v.id,qty:0});
+ c.qty=Math.min(c.qty+1,x.v.stock,5);count();$('info').close();openCart();
+}
+function count(){$('n').textContent=cart.reduce((a,c)=>a+c.qty,0);try{localStorage.cart=JSON.stringify(cart)}catch(e){}}
+function qty(i,n){
+ const c=cart[i],max=Math.min(find(c.id).v.stock,5);
+ c.qty=Math.min(c.qty+n,max);if(c.qty<1)cart.splice(i,1);cartView();
+}
+function cartView(){
+ cart=cart.filter(c=>find(c.id)&&find(c.id).v.stock>0);
+ cart.forEach(c=>c.qty=Math.min(c.qty,find(c.id).v.stock,5));count();
+ let t=0;
+ $('items').innerHTML=cart.map((c,i)=>{const{p,v}=find(c.id);t+=p.price*c.qty;
+  return `<div class="row"><span>${esc(p.name)}${v.size.toLowerCase()=='free'?'':' ('+esc(v.size)+')'}<br><button type="button" onclick="qty(${i},-1)" aria-label="Less">−</button> ${c.qty} <button type="button" onclick="qty(${i},1)" aria-label="More">+</button> <button type="button" onclick="qty(${i},-9)">Remove</button></span><b>৳${p.price*c.qty}</b></div>`}).join('')||'Your cart is empty.';
+ const d=f.area.value=='in'?S.delivery_in:S.delivery_out,m=f.payment.value;t+=d;
+ $('total').textContent=`Delivery ৳${d}, Total ৳${t}`;
+ $('pay').textContent=m=='cod'?'':'' ;if(m!='cod')$('pay').innerHTML=`<div class="paybox"><span>${m=='bkash'?'bKash':'Nagad'} number (Send Money)</span><strong>${esc(S[m])}</strong><button type="button" onclick="navigator.clipboard.writeText('${esc(S[m])}');this.textContent='Copied'">Copy number</button><span>Send ৳${t}, then enter the Transaction ID below.</span></div>`;
+ f.trx.hidden=m=='cod';f.trx.required=m!='cod';f.hidden=!cart.length;
+}
+function openCart(){$('msg').textContent='';cartView();if(!dlg.open)dlg.showModal()}
+async function order(e){
+ e.preventDefault();if(!db){$('msg').textContent='Demo mode: set up config.js.';return}
+ $('go').disabled=true;
+ const {data,error}=await db.rpc('place_order',{c:Object.fromEntries(new FormData(f)),items:cart});
+ $('go').disabled=false;
+ if(error){$('msg').textContent=/stock/.test(error.message)?'Sorry, an item just went out of stock.':'Order failed. Please check your details and try again.';return}
+ cart=[];count();f.reset();await reload();cartView();
+ $('msg').textContent=`Order successful! Your order number is #${data.id}. Total ৳${data.total}. We will call you to confirm.`;
+}
+async function reload(){const a=await db.from('products').select('*,variants(*)').order('id',{ascending:false});if(a.data){P=a.data;draw()}}
+load();
+</script></body></html>
